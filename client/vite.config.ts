@@ -10,7 +10,7 @@ export default defineConfig({
     // клиент и сервер на одном origin, поэтому CORS не нужен
     proxy: {
       '/ws': { target: 'ws://localhost:8080', ws: true },
-      '/api': 'http://localhost:8080',
+      '/api':  { target: 'http://localhost:8080', changeOrigin: true },
       '/socket.io': { target: 'ws://localhost:8081', ws: true },
     },
   },
