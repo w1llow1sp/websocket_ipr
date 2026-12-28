@@ -16,7 +16,8 @@
  *  может видеть старое значение countNew.
  */
 
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { wsUrl } from '../../shared/wsUrl';
 
 const ROOMS = ['general', 'frontend', 'random'];
 
@@ -28,7 +29,37 @@ interface ChatRoomState {
 }
 
 function useChatRoom(roomId: string, countNew: boolean): ChatRoomState {
-	throw new Error('Задача не выполнена');
+	const wsRef = useRef<WebSocket | null>(null);
+	const countNewRef = useRef(countNew);
+	const [messages, setMessages] = useState<string[]>([]);
+	const [unread, setUnread] = useState(0);
+
+	useEffect(() => {
+		const ws = new WebSocket(wsUrl(`/ws?room=${roomId}`));
+		wsRef.current = ws;
+
+		ws.onmessage = (event) => {
+			const data = JSON.parse(event.data) as { type: string; text: string };
+			if (data.type !== 'chat') return;
+			setMessages((prev) => [...prev, data.text]);
+			if (countNewRef.current) setUnread((prev) => prev + 1);
+		};
+
+		return () => {
+			wsRef.current = null;
+			ws.close(1000);
+		};
+	}, [roomId]);
+
+	const send = (text: string) => {
+		const ws = wsRef.current;
+		if (ws && ws.readyState === WebSocket.OPEN) {
+			ws.send(JSON.stringify({ type: 'chat', text }));
+		}
+	};
+
+	return { messages, unread, send, resetUnread: () => setUnread(0) };
+	//throw new Error('Задача не выполнена');
 }
 
 export function ChatRoom(): ReactNode {
