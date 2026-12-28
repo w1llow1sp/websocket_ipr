@@ -16,8 +16,10 @@
  *  и обновлять список.
  */
 
-import type { ReactNode } from 'react';
-import type { Order } from '../../shared/protocol';
+import { useEffect, type ReactNode } from 'react';
+import type { Order, ServerMessage } from '../../shared/protocol';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { wsUrl } from '../../shared/wsUrl';
 
 export async function fetchOrders(): Promise<Order[]> {
 	const response = await fetch('/api/orders');
@@ -26,11 +28,45 @@ export async function fetchOrders(): Promise<Order[]> {
 }
 
 function useOrders(): { orders: Order[]; isLoading: boolean } {
-	throw new Error('Задача не выполнена');
+	const { isLoading, data } = useQuery({
+		queryKey: ['orders', 'list'],
+		queryFn: fetchOrders,
+	});
+
+	return {
+		isLoading,
+		orders: data ?? [],
+	};
+	//throw new Error('Задача не выполнена');
 }
 
 function useOrdersLiveUpdates(): void {
-	throw new Error('Задача не выполнена');
+	const queryClient = useQueryClient()
+	useEffect(() => {
+		const ws = new WebSocket(wsUrl('/ws'))
+
+		ws.onopen = () => {
+			ws.send(JSON.stringify({ type: 'subscribe', topic: 'orders' }))
+		}
+
+		ws.onmessage = (event) => {
+			const data = JSON.parse(event.data) as ServerMessage;
+
+			if (data.type === 'order-updated') {
+				queryClient.setQueryData<Order[]>(['orders', 'list'], (old) => {
+					if (!old) return old;
+					return old.map((o) => (o.id === data.order.id ? data.order : o));
+				});
+			} else if (data.type === 'orders-changed') {
+				queryClient.invalidateQueries({ queryKey: ['orders', 'list'] });
+			}
+		};
+
+		return () => {
+			ws.close()
+		}
+	}, [queryClient])
+	//throw new Error('Задача не выполнена');
 }
 
 const STATUS_TEXT: Record<Order['status'], string> = {
