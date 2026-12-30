@@ -15,10 +15,10 @@
  *  обновляется и после "Скрыть таблицу".
  */
 
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState, type ReactNode } from 'react';
 import type { Order } from '../../shared/protocol';
-import { socket } from '../09_socketio/Task';
+import { connectSocket, socket } from '../09_socketio/Task';
 
 const ORDERS_KEY = ['socketio-orders'];
 
@@ -29,7 +29,42 @@ async function fetchOrders(): Promise<Order[]> {
 }
 
 function useOrdersSocket(): void {
-	throw new Error('Задача не выполнена');
+	const queryClient = useQueryClient();
+
+	useEffect(() => {
+		const subscribe = (): void => {
+			socket.emit('orders:subscribe');
+		};
+
+		const onOrderUpdated = (order: Order): void => {
+			queryClient.setQueryData<Order[]>(ORDERS_KEY, (old) => {
+				if (!old) return old;
+				return old.map((item) => (item.id === order.id ? order : item));
+			});
+		};
+
+		const onOrdersChanged = (): void => {
+			void queryClient.invalidateQueries({ queryKey: ORDERS_KEY });
+		};
+
+		// На каждое подключение (первое и после переподключения) — заново в комнату
+		socket.on('connect', subscribe);
+		socket.on('order:updated', onOrderUpdated);
+		socket.on('orders:changed', onOrdersChanged);
+
+		// Лог из задачи 09 здесь не показываем — передаём пустую функцию
+		connectSocket(() => {});
+
+		// Если сокет уже подключён, события connect в этом эффекте не будет
+		if (socket.connected) subscribe();
+
+		return () => {
+			// Снимаем только свои обработчики: LastUpdate продолжает слушать order:updated
+			socket.off('connect', subscribe);
+			socket.off('order:updated', onOrderUpdated);
+			socket.off('orders:changed', onOrdersChanged);
+		};
+	}, [queryClient]);
 }
 
 const STATUS_TEXT: Record<Order['status'], string> = {
